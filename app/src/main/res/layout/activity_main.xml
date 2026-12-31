@@ -4,17 +4,17 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- Home Screen Layer -->
+    <!-- HOME SCREEN -->
     <LinearLayout
         android:id="@+id/homeContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:paddingHorizontal="28dp"
+        android:paddingHorizontal="22dp"
         android:paddingTop="64dp"
-        android:paddingBottom="36dp"
-        android:gravity="top|start">
+        android:paddingBottom="26dp">
 
+        <!-- One UI Style Hero Clock + Live Info Pill -->
         <TextClock
             android:id="@+id/clock"
             android:layout_width="wrap_content"
@@ -22,78 +22,144 @@
             android:format12Hour="h:mm"
             android:format24Hour="HH:mm"
             android:textColor="#FFFFFF"
-            android:textSize="72sp"
-            android:letterSpacing="-0.03"
-            android:fontFamily="sans-serif-light"
+            android:textSize="78sp"
+            android:letterSpacing="-0.04"
+            android:fontFamily="sans-serif-thin"
             android:shadowColor="#66000000"
             android:shadowDx="0"
-            android:shadowDy="2"
-            android:shadowRadius="10" />
+            android:shadowDy="3"
+            android:shadowRadius="12" />
 
-        <TextClock
-            android:id="@+id/date"
+        <LinearLayout
+            android:id="@+id/infoPill"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:layout_marginTop="-4dp"
-            android:format12Hour="EEEE, d MMMM"
-            android:format24Hour="EEEE, d MMMM"
-            android:textColor="#E6FFFFFF"
-            android:textSize="16sp"
-            android:fontFamily="sans-serif-medium"
-            android:shadowColor="#66000000"
-            android:shadowDx="0"
-            android:shadowDy="1"
-            android:shadowRadius="6" />
+            android:layout_height="38dp"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="16dp"
+            android:background="@drawable/bg_glass_card">
+
+            <TextClock
+                android:id="@+id/date"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:format12Hour="EEE, d MMM"
+                android:format24Hour="EEE, d MMM"
+                android:textColor="#F2FFFFFF"
+                android:textSize="13sp"
+                android:fontFamily="sans-serif-medium" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="  •  "
+                android:textColor="#88FFFFFF"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/batteryText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="--%"
+                android:textColor="#F2FFFFFF"
+                android:textSize="13sp"
+                android:fontFamily="sans-serif-medium" />
+        </LinearLayout>
 
         <View
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1" />
 
-        <TextView
-            android:id="@+id/btnOpenDrawer"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:layout_gravity="center_horizontal"
+        <!-- Subtle Search Pill on Home (like realme UI / One UI) -->
+        <LinearLayout
+            android:id="@+id/homeSearchPill"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginBottom="16dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="18dp"
+            android:background="@drawable/bg_glass_card">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Search apps"
+                android:textColor="#CCFFFFFF"
+                android:textSize="14sp"
+                android:fontFamily="sans-serif" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="▲"
+                android:textColor="#AAFFFFFF"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Frosted Glass Bottom Dock -->
+        <LinearLayout
+            android:id="@+id/dockContainer"
+            android:layout_width="match_parent"
+            android:layout_height="80dp"
+            android:orientation="horizontal"
             android:gravity="center"
-            android:paddingHorizontal="28dp"
-            android:text="Apps"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:fontFamily="sans-serif-medium"
-            android:letterSpacing="0.02"
-            android:background="@drawable/bg_pill" />
+            android:paddingHorizontal="10dp"
+            android:background="@drawable/bg_dock" />
     </LinearLayout>
 
-    <!-- App Drawer Layer -->
+    <!-- APP DRAWER -->
     <LinearLayout
         android:id="@+id/drawerContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:background="#F2121214"
+        android:background="@drawable/bg_drawer_glass"
         android:paddingTop="48dp"
-        android:paddingHorizontal="16dp"
-        android:visibility="gone">
+        android:paddingHorizontal="14dp"
+        android:visibility="gone"
+        android:alpha="0">
 
-        <EditText
-            android:id="@+id/searchBar"
+        <!-- Drawer Top Bar: Search + Quick Settings Button -->
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginBottom="16dp"
-            android:layout_marginHorizontal="4dp"
-            android:hint="Search apps"
-            android:textColor="#FFFFFF"
-            android:textColorHint="#99FFFFFF"
-            android:textSize="15sp"
-            android:fontFamily="sans-serif"
-            android:background="@drawable/bg_search"
-            android:paddingHorizontal="20dp"
-            android:singleLine="true"
-            android:imeOptions="actionSearch"
-            android:importantForAutofill="no"
-            android:inputType="textNoSuggestions" />
+            android:layout_height="50dp"
+            android:layout_marginBottom="14dp"
+            android:layout_marginHorizontal="6dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <EditText
+                android:id="@+id/searchBar"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:hint="Search apps..."
+                android:textColor="#FFFFFF"
+                android:textColorHint="#99FFFFFF"
+                android:textSize="15sp"
+                android:fontFamily="sans-serif"
+                android:background="@drawable/bg_search"
+                android:paddingHorizontal="20dp"
+                android:singleLine="true"
+                android:imeOptions="actionSearch"
+                android:importantForAutofill="no"
+                android:inputType="textNoSuggestions" />
+
+            <TextView
+                android:id="@+id/btnDrawerMenu"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="8dp"
+                android:gravity="center"
+                android:text="⋮"
+                android:textColor="#E6FFFFFF"
+                android:textSize="20sp"
+                android:background="@drawable/bg_search" />
+        </LinearLayout>
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/appGrid"
@@ -102,7 +168,8 @@
             android:layout_weight="1"
             android:clipToPadding="false"
             android:overScrollMode="never"
-            android:paddingBottom="32dp" />
+            android:scrollbars="vertical"
+            android:paddingBottom="36dp" />
     </LinearLayout>
 
 </FrameLayout>
