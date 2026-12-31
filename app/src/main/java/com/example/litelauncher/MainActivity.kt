@@ -1,20 +1,32 @@
 package com.example.litelauncher
 
+import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.BatteryManager
 import android.os.Bundle
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.LruCache
+import android.view.GestureDetector
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -24,6 +36,7 @@ import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 data class AppEntry(
     val label: String,
@@ -35,36 +48,103 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var homeContainer: View
     private lateinit var drawerContainer: View
+    private lateinit var dockContainer: LinearLayout
+    private lateinit var batteryText: TextView
     private lateinit var searchBar: EditText
+    private lateinit var appGrid: RecyclerView
     private lateinit var adapter: AppAdapter
+    private lateinit var gestureDetector: GestureDetector
+    private lateinit var prefs: SharedPreferences
 
     private var allApps: List<AppEntry> = emptyList()
+    private var showLabels = true
+    private var gridColumns = 4
 
     private val iconCache = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: String, bitmap: Bitmap): Int = bitmap.byteCount
     }
 
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null) return
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+            if (level >= 0 && scale > 0) {
+                val pct = (level * 100) / scale
+                batteryText.text = if (charging) "⚡ $pct%" else "$pct%"
+            }
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        prefs = getSharedPreferences("lite_launcher_prefs", MODE_PRIVATE)
+        showLabels = prefs.getBoolean("show_labels", true)
+        gridColumns = prefs.getInt("grid_columns", 4)
+
         homeContainer = findViewById(R.id.homeContainer)
         drawerContainer = findViewById(R.id.drawerContainer)
+        dockContainer = findViewById(R.id.dockContainer)
+        batteryText = findViewById(R.id.batteryText)
         searchBar = findViewById(R.id.searchBar)
+        appGrid = findViewById(R.id.appGrid)
 
-        val appGrid = findViewById<RecyclerView>(R.id.appGrid)
-        appGrid.layoutManager = GridLayoutManager(this, 4)
+        appGrid.layoutManager = GridLayoutManager(this, gridColumns)
         appGrid.setHasFixedSize(true)
-        appGrid.setItemViewCacheSize(20)
+        appGrid.setItemViewCacheSize(24)
 
         adapter = AppAdapter(
             packageManager = packageManager,
             iconCache = iconCache,
-            onAppClick = { launchApp(it) }
+            showLabels = showLabels,
+            onAppClick = { launchApp(it) },
+            onAppLongClick = { view, app -> showAppMenu(view, app) }
         )
         appGrid.adapter = adapter
 
-        findViewById<View>(R.id.btnOpenDrawer).setOnClickListener { openDrawer() }
+        // Swipe up anywhere on Home to open drawer, swipe down at top of drawer to close
+        gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(
+                e1: MotionEvent?,
+                e2: MotionEvent,
+                velocityX: Float,
+                velocityY: Float
+            ): Boolean {
+                if (e1 == null) return false
+                val diffY = e2.y - e1.y
+                if (abs(diffY) > 90 && abs(velocityY) > 250) {
+                    if (diffY < 0 && drawerContainer.visibility != View.VISIBLE) {
+                        openDrawer(focusSearch = false)
+                        return true
+                    } else if (diffY > 0 && drawerContainer.visibility == View.VISIBLE && !appGrid.canScrollVertically(-1)) {
+                        closeDrawer()
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+
+        homeContainer.setOnTouchListener { _, event ->
+            gestureDetector.onTouchEvent(event)
+            true
+        }
+
+        // Home search pill opens drawer with keyboard focused
+        findViewById<View>(R.id.homeSearchPill).setOnClickListener {
+            openDrawer(focusSearch = true)
+        }
+
+        // Drawer quick-settings menu (⋮)
+        findViewById<View>(R.id.btnDrawerMenu).setOnClickListener { view ->
+            showDrawerSettingsMenu(view)
+        }
 
         searchBar.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -84,7 +164,15 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
+        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         loadApps()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try {
+            unregisterReceiver(batteryReceiver)
+        } catch (_: Exception) {}
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -99,9 +187,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openDrawer() {
+    private fun openDrawer(focusSearch: Boolean) {
         drawerContainer.visibility = View.VISIBLE
-        homeContainer.visibility = View.GONE
+        drawerContainer.translationY = 120f
+        drawerContainer.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(190)
+            .start()
+        homeContainer.animate()
+            .alpha(0f)
+            .setDuration(120)
+            .withEndAction { homeContainer.visibility = View.GONE }
+            .start()
+
+        if (focusSearch) {
+            searchBar.requestFocus()
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showSoftInput(searchBar, InputMethodManager.SHOW_IMPLICIT)
+        }
     }
 
     private fun closeDrawer() {
@@ -109,8 +213,105 @@ class MainActivity : AppCompatActivity() {
             searchBar.setText("")
             val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
             imm.hideSoftInputFromWindow(searchBar.windowToken, 0)
-            drawerContainer.visibility = View.GONE
             homeContainer.visibility = View.VISIBLE
+            homeContainer.animate().alpha(1f).setDuration(170).start()
+            drawerContainer.animate()
+                .alpha(0f)
+                .translationY(100f)
+                .setDuration(150)
+                .withEndAction { drawerContainer.visibility = View.GONE }
+                .start()
+        }
+    }
+
+    private fun showDrawerSettingsMenu(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        popup.menu.add(0, 1, 0, if (showLabels) "Hide App Names" else "Show App Names")
+        popup.menu.add(0, 2, 1, if (gridColumns == 4) "Switch to 5 Columns" else "Switch to 4 Columns")
+        popup.menu.add(0, 3, 2, "Refresh App List")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> {
+                    showLabels = !showLabels
+                    prefs.edit().putBoolean("show_labels", showLabels).apply()
+                    adapter.setShowLabels(showLabels)
+                }
+                2 -> {
+                    gridColumns = if (gridColumns == 4) 5 else 4
+                    prefs.edit().putInt("grid_columns", gridColumns).apply()
+                    appGrid.layoutManager = GridLayoutManager(this, gridColumns)
+                }
+                3 -> {
+                    iconCache.evictAll()
+                    loadApps()
+                }
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun showAppMenu(anchor: View, app: AppEntry) {
+        val popup = PopupMenu(this, anchor)
+        popup.menu.add(0, 1, 0, "Open")
+        popup.menu.add(0, 2, 1, "App Info")
+        popup.menu.add(0, 3, 2, "Uninstall")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> launchApp(app)
+                2 -> {
+                    val infoIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:${app.packageName}")
+                    }
+                    startActivity(infoIntent)
+                }
+                3 -> {
+                    val delIntent = Intent(Intent.ACTION_DELETE).apply {
+                        data = Uri.parse("package:${app.packageName}")
+                    }
+                    startActivity(delIntent)
+                }
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun populateDock(apps: List<AppEntry>) {
+        dockContainer.removeAllViews()
+        val keywords = listOf("phone", "dialer", "message", "chrome", "browser", "camera", "whatsapp")
+        val chosen = mutableListOf<AppEntry>()
+        for (kw in keywords) {
+            val match = apps.firstOrNull { it.label.lowercase().contains(kw) && it !in chosen }
+            if (match != null) chosen.add(match)
+            if (chosen.size == 4) break
+        }
+        if (chosen.size < 4) {
+            for (app in apps) {
+                if (app !in chosen) chosen.add(app)
+                if (chosen.size == 4) break
+            }
+        }
+
+        val sizePx = (50 * resources.displayMetrics.density).toInt()
+        for (app in chosen) {
+            val iconView = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, sizePx, 1f)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = app.label
+                val drawable = try {
+                    packageManager.getApplicationIcon(app.packageName)
+                } catch (_: Exception) {
+                    packageManager.defaultActivityIcon
+                }
+                setImageDrawable(drawable)
+                setOnClickListener { launchApp(app) }
+                setOnLongClickListener { view ->
+                    showAppMenu(view, app)
+                    true
+                }
+            }
+            dockContainer.addView(iconView)
         }
     }
 
@@ -133,6 +334,7 @@ class MainActivity : AppCompatActivity() {
             withContext(Dispatchers.Main) {
                 allApps = entries
                 adapter.submitList(entries)
+                populateDock(entries)
             }
         }
     }
@@ -150,13 +352,20 @@ class MainActivity : AppCompatActivity() {
 class AppAdapter(
     private val packageManager: PackageManager,
     private val iconCache: LruCache<String, Bitmap>,
-    private val onAppClick: (AppEntry) -> Unit
+    private var showLabels: Boolean,
+    private val onAppClick: (AppEntry) -> Unit,
+    private val onAppLongClick: (View, AppEntry) -> Unit
 ) : RecyclerView.Adapter<AppAdapter.ViewHolder>() {
 
     private var items: List<AppEntry> = emptyList()
 
     fun submitList(newList: List<AppEntry>) {
         items = newList
+        notifyDataSetChanged()
+    }
+
+    fun setShowLabels(show: Boolean) {
+        showLabels = show
         notifyDataSetChanged()
     }
 
@@ -175,6 +384,7 @@ class AppAdapter(
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val app = items[position]
         holder.label.text = app.label
+        holder.label.visibility = if (showLabels) View.VISIBLE else View.GONE
 
         val cached = iconCache.get(app.packageName)
         if (cached != null) {
@@ -191,6 +401,10 @@ class AppAdapter(
         }
 
         holder.itemView.setOnClickListener { onAppClick(app) }
+        holder.itemView.setOnLongClickListener { view ->
+            onAppLongClick(view, app)
+            true
+        }
     }
 
     private fun drawableToSmallBitmap(drawable: Drawable, sizePx: Int): Bitmap {
