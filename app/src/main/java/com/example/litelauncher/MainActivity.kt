@@ -29,6 +29,7 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
@@ -57,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: SharedPreferences
 
     private var allApps: List<AppEntry> = emptyList()
+    private var hiddenPackages: MutableSet<String> = mutableSetOf()
     private var showLabels = true
     private var gridColumns = 4
 
@@ -87,6 +89,7 @@ class MainActivity : AppCompatActivity() {
         prefs = getSharedPreferences("lite_launcher_prefs", MODE_PRIVATE)
         showLabels = prefs.getBoolean("show_labels", true)
         gridColumns = prefs.getInt("grid_columns", 4)
+        hiddenPackages = prefs.getStringSet("hidden_apps", emptySet())?.toMutableSet() ?: mutableSetOf()
 
         homeContainer = findViewById(R.id.homeContainer)
         drawerContainer = findViewById(R.id.drawerContainer)
@@ -108,7 +111,6 @@ class MainActivity : AppCompatActivity() {
         )
         appGrid.adapter = adapter
 
-        // Swipe up anywhere on Home to open drawer, swipe down at top of drawer to close
         gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onFling(
                 e1: MotionEvent?,
@@ -136,12 +138,10 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
-        // Home search pill opens drawer with keyboard focused
         findViewById<View>(R.id.homeSearchPill).setOnClickListener {
             openDrawer(focusSearch = true)
         }
 
-        // Drawer quick-settings menu (⋮)
         findViewById<View>(R.id.btnDrawerMenu).setOnClickListener { view ->
             showDrawerSettingsMenu(view)
         }
@@ -149,11 +149,7 @@ class MainActivity : AppCompatActivity() {
         searchBar.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val query = s?.toString()?.trim()?.lowercase().orEmpty()
-                adapter.submitList(
-                    if (query.isEmpty()) allApps
-                    else allApps.filter { it.label.lowercase().contains(query) }
-                )
+                filterApps(s?.toString()?.trim()?.lowercase().orEmpty())
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -185,6 +181,23 @@ class MainActivity : AppCompatActivity() {
         if (level >= TRIM_MEMORY_BACKGROUND) {
             iconCache.evictAll()
         }
+    }
+
+    private fun visibleApps(): List<AppEntry> =
+        allApps.filter { it.packageName !in hiddenPackages }
+
+    private fun filterApps(query: String) {
+        val visible = visibleApps()
+        adapter.submitList(
+            if (query.isEmpty()) visible
+            else visible.filter { it.label.lowercase().contains(query) }
+        )
+    }
+
+    private fun saveHiddenApps() {
+        prefs.edit().putStringSet("hidden_apps", hiddenPackages.toSet()).apply()
+        filterApps(searchBar.text?.toString()?.trim()?.lowercase().orEmpty())
+        populateDock(visibleApps())
     }
 
     private fun openDrawer(focusSearch: Boolean) {
@@ -226,22 +239,24 @@ class MainActivity : AppCompatActivity() {
 
     private fun showDrawerSettingsMenu(anchor: View) {
         val popup = PopupMenu(this, anchor)
-        popup.menu.add(0, 1, 0, if (showLabels) "Hide App Names" else "Show App Names")
-        popup.menu.add(0, 2, 1, if (gridColumns == 4) "Switch to 5 Columns" else "Switch to 4 Columns")
-        popup.menu.add(0, 3, 2, "Refresh App List")
+        popup.menu.add(0, 1, 0, "Hidden Apps (${hiddenPackages.size})")
+        popup.menu.add(0, 2, 1, if (showLabels) "Hide App Names" else "Show App Names")
+        popup.menu.add(0, 3, 2, if (gridColumns == 4) "Switch to 5 Columns" else "Switch to 4 Columns")
+        popup.menu.add(0, 4, 3, "Refresh App List")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
-                1 -> {
+                1 -> showHiddenAppsDialog()
+                2 -> {
                     showLabels = !showLabels
                     prefs.edit().putBoolean("show_labels", showLabels).apply()
                     adapter.setShowLabels(showLabels)
                 }
-                2 -> {
+                3 -> {
                     gridColumns = if (gridColumns == 4) 5 else 4
                     prefs.edit().putInt("grid_columns", gridColumns).apply()
                     appGrid.layoutManager = GridLayoutManager(this, gridColumns)
                 }
-                3 -> {
+                4 -> {
                     iconCache.evictAll()
                     loadApps()
                 }
@@ -251,21 +266,52 @@ class MainActivity : AppCompatActivity() {
         popup.show()
     }
 
+    private fun showHiddenAppsDialog() {
+        val hiddenEntries = allApps.filter { it.packageName in hiddenPackages }
+        if (hiddenEntries.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Hidden Apps")
+                .setMessage("No hidden apps yet. Long-press any app and tap \"Hide App\" to hide it.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+
+        val labels = hiddenEntries.map { it.label }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Hidden Apps (Tap to Unhide)")
+            .setItems(labels) { _, which ->
+                hiddenPackages.remove(hiddenEntries[which].packageName)
+                saveHiddenApps()
+            }
+            .setNeutralButton("Unhide All") { _, _ ->
+                hiddenPackages.clear()
+                saveHiddenApps()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
     private fun showAppMenu(anchor: View, app: AppEntry) {
         val popup = PopupMenu(this, anchor)
         popup.menu.add(0, 1, 0, "Open")
-        popup.menu.add(0, 2, 1, "App Info")
-        popup.menu.add(0, 3, 2, "Uninstall")
+        popup.menu.add(0, 2, 1, "Hide App")
+        popup.menu.add(0, 3, 2, "App Info")
+        popup.menu.add(0, 4, 3, "Uninstall")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> launchApp(app)
                 2 -> {
+                    hiddenPackages.add(app.packageName)
+                    saveHiddenApps()
+                }
+                3 -> {
                     val infoIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                         data = Uri.parse("package:${app.packageName}")
                     }
                     startActivity(infoIntent)
                 }
-                3 -> {
+                4 -> {
                     val delIntent = Intent(Intent.ACTION_DELETE).apply {
                         data = Uri.parse("package:${app.packageName}")
                     }
@@ -333,8 +379,9 @@ class MainActivity : AppCompatActivity() {
 
             withContext(Dispatchers.Main) {
                 allApps = entries
-                adapter.submitList(entries)
-                populateDock(entries)
+                val visible = visibleApps()
+                adapter.submitList(visible)
+                populateDock(visible)
             }
         }
     }
